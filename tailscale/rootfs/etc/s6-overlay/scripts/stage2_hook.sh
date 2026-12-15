@@ -274,6 +274,10 @@ then
     rm /etc/s6-overlay/s6-rc.d/post-tailscaled/dependencies.d/protect-subnets
 fi
 
+# A killed container can leave forwarding rules on the host, even when the
+# next start switches to userspace networking and skips the forwarding service.
+remove-forwarding-to-host
+
 # Disable forwarding service when userspace-networking is enabled
 if bashio::config.true "userspace_networking"; then
     rm /etc/s6-overlay/user-bundles.d/user/contents.d/forwarding

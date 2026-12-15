@@ -10,8 +10,8 @@ readonly LISTENER_QUEUE="${NM_DISPATCHER_MONITOR_FIFODIR}/forwarding"
 
 declare action
 declare readiness_reported=false
-declare local_addresses_to_remove
-declare local_addresses_to_setup
+declare installed_rules
+declare desired_rules
 
 mkfifo "${LISTENER_QUEUE}"
 
@@ -43,10 +43,10 @@ do
       setup-forwarding-to-host
       ;;
     dhcp4-change|dhcp6-change|reapply)
-      # Do anything only when the addresses are really changed
-      local_addresses_to_remove="$(remove-forwarding-to-host test)"
-      local_addresses_to_setup="$(setup-forwarding-to-host test)"
-      if ! bashio::var.equals "${local_addresses_to_remove}" "${local_addresses_to_setup}"; then
+      # Only reconfigure when the forwarding rules change
+      installed_rules="$(remove-forwarding-to-host test)"
+      desired_rules="$(setup-forwarding-to-host test)"
+      if ! bashio::var.equals "${installed_rules}" "${desired_rules}"; then
         bashio::log.info "Handling Network Manager action ${action} in forwarding service"
         remove-forwarding-to-host
         setup-forwarding-to-host

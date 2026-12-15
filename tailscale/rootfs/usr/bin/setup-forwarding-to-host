@@ -4,8 +4,7 @@
 # Setup forwarding to the host's primary interface
 # ==============================================================================
 
-readonly TAILSCALE_ADDRESS_IPV4_CACHE="/run/forwarding.tailscale_address_ipv4.cache"
-readonly TAILSCALE_ADDRESS_IPV6_CACHE="/run/forwarding.tailscale_address_ipv6.cache"
+readonly TEST_MODE="${1-}"
 
 declare from_address_ipv4
 declare from_address_ipv6
@@ -56,27 +55,45 @@ function get_host_address() {
   fi
 }
 
-# In case of non userspace networking, forward incoming tailnet connections to the host's primary interface
+# Use the same rule for the Network Manager comparison and for installation.
 function setup_forwarding() {
   local cmd="${1}"
   local chain="${2}"
-  local ip_version="${3}"
-  local address_bits="${4}"
-  local from_address="${5}"
-  local to_address="${6}"
-  local chain_name="${7}"
+  local from_address="${3}"
+  local to_address="${4}"
+  shift 4
+  local -a rule=(
+    "${chain}" -d "${from_address}" "$@"
+    -m comment --comment hassio-tailscale-forward
+    -j DNAT --to-destination "${to_address}"
+  )
 
-  bashio::log.info \
-    "Forwarding ${chain_name} tailnet connections directed to ${from_address} to the host's ${to_address} address (${ip_version})"
-  if ${cmd} -t nat -S "${chain}" \
-    | grep -Eq "^-A ${chain} -d ${from_address}/${address_bits} -j DNAT --to-destination ${to_address}$"
-  then
-    bashio::log.notice "Forwarding for ${chain_name} connections is already set (${ip_version})"
-  else
-    # Difference compared to Tailscale's docker image: using only -A append, less intrusive than -I insert
-    if ! ${cmd} -t nat -A "${chain}" -d "${from_address}" -j DNAT --to-destination "${to_address}"; then
-      log-error-with-banner "Setting up forwarding for ${chain_name} connections is unsuccessful (${ip_version})"
+  if [[ "${TEST_MODE}" == "test" ]]; then
+    echo "-A ${rule[*]}"
+  elif ! ${cmd} -t nat -C "${rule[@]}" 2>/dev/null; then
+    bashio::log.info "Forwarding ${chain} connections from ${from_address} to ${to_address} (${cmd})"
+    if ! ${cmd} -t nat -A "${rule[@]}"; then
+      log-error-with-banner "Setting up forwarding for ${chain} connections is unsuccessful (${cmd})"
     fi
+  fi
+}
+
+function setup_host_forwarding() {
+  local cmd="${1}"
+  local from_address="${2}"
+  local to_address="${3}"
+
+  setup_forwarding "${cmd}" PREROUTING "${from_address}" "${to_address}"
+  if bashio::config.equals 'share_homeassistant' 'serve' || \
+    bashio::config.equals 'share_homeassistant' 'funnel'
+  then
+    # Serve listens on the node address for local connections. Forward every
+    # other TCP port and all non-TCP traffic (including DNS) as before.
+    setup_forwarding "${cmd}" OUTPUT "${from_address}" "${to_address}" \
+      -p tcp -m tcp ! --dport "$(bashio::config 'share_on_port')"
+    setup_forwarding "${cmd}" OUTPUT "${from_address}" "${to_address}" ! -p tcp
+  else
+    setup_forwarding "${cmd}" OUTPUT "${from_address}" "${to_address}"
   fi
 }
 
@@ -100,31 +117,16 @@ if bashio::var.is_empty "${from_address_ipv4}" && bashio::var.is_empty "${from_a
   bashio::exit.nok "Failed to retrieve Tailscale's local address"
 fi
 
-if [[ "${1-}" == "test" ]]; then
-  if bashio::var.has_value "${from_address_ipv4}" && bashio::var.has_value "${to_address_ipv4}"; then
-    echo "${to_address_ipv4}"
-    echo "${to_address_ipv4}"
-  fi
-  if bashio::var.has_value "${from_address_ipv6}" && bashio::var.has_value "${to_address_ipv6}"; then
-    echo "${to_address_ipv6}"
-    echo "${to_address_ipv6}"
-  fi
-else
-  printf "%s" "${from_address_ipv4}" > "${TAILSCALE_ADDRESS_IPV4_CACHE}"
-  printf "%s" "${from_address_ipv6}" > "${TAILSCALE_ADDRESS_IPV6_CACHE}"
-
-  if bashio::var.is_empty "${to_address_ipv4}" && bashio::var.is_empty "${to_address_ipv6}"; then
-    bashio::log.warning \
-      "The host has no primary (default) interface, can't forward incoming tailnet connections to the host." \
-      "Maybe this is a temporary situation due to configuration change underway."
-  else
-    if bashio::var.has_value "${from_address_ipv4}" && bashio::var.has_value "${to_address_ipv4}"; then
-      setup_forwarding "iptables" "PREROUTING" "IPv4" "32" "${from_address_ipv4}" "${to_address_ipv4}" "incoming"
-      setup_forwarding "iptables" "OUTPUT" "IPv4" "32" "${from_address_ipv4}" "${to_address_ipv4}" "local"
-    fi
-    if bashio::var.has_value "${from_address_ipv6}" && bashio::var.has_value "${to_address_ipv6}"; then
-      setup_forwarding "ip6tables" "PREROUTING" "IPv6" "128" "${from_address_ipv6}" "${to_address_ipv6}" "incoming"
-      setup_forwarding "ip6tables" "OUTPUT" "IPv6" "128" "${from_address_ipv6}" "${to_address_ipv6}" "local"
-    fi
-  fi
+if [[ "${TEST_MODE}" != "test" ]] && \
+  bashio::var.is_empty "${to_address_ipv4}" && bashio::var.is_empty "${to_address_ipv6}"
+then
+  bashio::log.warning \
+    "The host has no primary (default) interface, can't forward incoming tailnet connections to the host." \
+    "Maybe this is a temporary situation due to configuration change underway."
+fi
+if bashio::var.has_value "${from_address_ipv4}" && bashio::var.has_value "${to_address_ipv4}"; then
+  setup_host_forwarding "iptables" "${from_address_ipv4}/32" "${to_address_ipv4}"
+fi
+if bashio::var.has_value "${from_address_ipv6}" && bashio::var.has_value "${to_address_ipv6}"; then
+  setup_host_forwarding "ip6tables" "${from_address_ipv6}/128" "${to_address_ipv6}"
 fi
