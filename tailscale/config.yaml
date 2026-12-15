@@ -1,16 +1,15 @@
 ---
-name: Tailscale
-version: dev
-slug: tailscale
-description: Zero config VPN for building secure networks
-url: https://github.com/hassio-addons/app-tailscale
+name: Tailscale (eahmann Serve fix)
+version: "0.32.0-1"
+slug: tailscale_serve
+description: Unofficial fork with local HTTPS access to Tailscale Serve
+url: https://github.com/eahmann/app-tailscale/tree/haos
 ingress: true
 ingress_port: 0
 ingress_stream: true
 startup: services
 panel_icon: mdi:vpn
 arch:
-  - aarch64
   - amd64
 init: false
 timeout: 120

@@ -1,73 +1,21 @@
-ARG BUILD_FROM=ghcr.io/hassio-addons/base/amd64:21.1.1
-# hadolint ignore=DL3006
-FROM ${BUILD_FROM}
+# Home Assistant Community App v0.32.0 (amd64), including Tailscale 1.106.5.
+FROM ghcr.io/hassio-addons/tailscale/amd64@sha256:18940a500b39a4bd363c21c42ec08f1be071ac90853c838fe2934042e02321cc
 
-# Set shell
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# Only the forwarding patch differs from the released runtime.
+COPY --chmod=0755 rootfs/usr/bin/setup-forwarding-to-host rootfs/usr/bin/remove-forwarding-to-host /usr/bin/
+COPY --chmod=0755 rootfs/etc/s6-overlay/scripts/stage2_hook.sh /etc/s6-overlay/scripts/
+COPY --chmod=0755 rootfs/etc/s6-overlay/s6-rc.d/forwarding/run /etc/s6-overlay/s6-rc.d/forwarding/
 
-# Setup base
-ARG BUILD_ARCH=amd64
-ARG TAILSCALE_VERSION="v1.106.5"
-RUN \
-    apk add --no-cache \
-        bind-tools=9.20.30-r0 \
-        busctl=255.24-r0 \
-        coreutils=9.11-r0 \
-        dnsmasq=2.92_p2-r0 \
-        ethtool=7.0-r0 \
-        ipcalc=1.0.3-r1 \
-        iproute2=7.0.0-r0 \
-        iptables=1.8.13-r0 \
-        nginx=1.30.9-r0 \
-        socat=1.8.1.3-r0 \
-    \
-    && ln -sf /sbin/xtables-nft-multi /sbin/ip6tables \
-    && ln -sf /sbin/xtables-nft-multi /sbin/iptables \
-    \
-    && if [ "${BUILD_ARCH}" = "aarch64" ]; then ARCH="arm64"; fi \
-    && if [ "${BUILD_ARCH}" = "amd64" ]; then ARCH="amd64"; fi \
-    \
-    && curl -L -s \
-        "https://pkgs.tailscale.com/stable/tailscale_${TAILSCALE_VERSION#v}_${ARCH}.tgz" \
-        | tar zxvf - -C /opt/ --strip-components 1 \
-    \
-    && rm -f -r \
-        /opt/systemd
-
-# Copy root filesystem
-COPY rootfs /
-
-HEALTHCHECK \
-    CMD healthcheck
-
-# S6 Overlay stage 2 hook
-ENV S6_STAGE2_HOOK=/etc/s6-overlay/scripts/stage2_hook.sh
-
-# Build arguments
-ARG BUILD_ARCH
-ARG BUILD_DATE
-ARG BUILD_DESCRIPTION
-ARG BUILD_NAME
-ARG BUILD_REF
-ARG BUILD_REPOSITORY
-ARG BUILD_VERSION
-
-# Labels
-LABEL \
-    io.hass.name="${BUILD_NAME}" \
-    io.hass.description="${BUILD_DESCRIPTION}" \
-    io.hass.arch="${BUILD_ARCH}" \
-    io.hass.type="addon" \
-    io.hass.version=${BUILD_VERSION} \
-    maintainer="Franck Nijhof <opensource@frenck.dev>" \
-    org.opencontainers.image.title="${BUILD_NAME}" \
-    org.opencontainers.image.description="${BUILD_DESCRIPTION}" \
-    org.opencontainers.image.vendor="Home Assistant Community Apps" \
-    org.opencontainers.image.authors="Franck Nijhof <opensource@frenck.dev>" \
-    org.opencontainers.image.licenses="MIT" \
-    org.opencontainers.image.url="https://frenck.dev/home-assistant-apps" \
-    org.opencontainers.image.source="https://github.com/${BUILD_REPOSITORY}" \
-    org.opencontainers.image.documentation="https://github.com/${BUILD_REPOSITORY}/blob/main/README.md" \
-    org.opencontainers.image.created=${BUILD_DATE} \
-    org.opencontainers.image.revision=${BUILD_REF} \
-    org.opencontainers.image.version=${BUILD_VERSION}
+ARG BUILD_VERSION=0.32.0-1
+LABEL io.hass.name="Tailscale (eahmann Serve fix)" \
+      io.hass.description="Unofficial fork with local HTTPS access to Tailscale Serve" \
+      io.hass.version="${BUILD_VERSION}" \
+      maintainer="eahmann" \
+      org.opencontainers.image.title="Tailscale (eahmann Serve fix)" \
+      org.opencontainers.image.description="Unofficial fork with local HTTPS access to Tailscale Serve" \
+      org.opencontainers.image.vendor="eahmann" \
+      org.opencontainers.image.version="${BUILD_VERSION}" \
+      org.opencontainers.image.revision="a6646ad12fb310dccbfcb0f433585b14e4f57163" \
+      org.opencontainers.image.source="https://github.com/eahmann/app-tailscale" \
+      org.opencontainers.image.url="https://github.com/eahmann/app-tailscale/tree/haos" \
+      org.opencontainers.image.documentation="https://github.com/eahmann/app-tailscale/blob/haos/README.md"

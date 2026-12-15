@@ -1,4 +1,4 @@
-# Home Assistant Community App: Tailscale
+# Tailscale (eahmann Serve fix)
 
 Tailscale is a zero config VPN, which installs on any device in minutes,
 including your Home Assistant instance.
@@ -20,23 +20,15 @@ https://tailscale.com/start
 You can also create an account during the app installation processes,
 however, it is nice to know where you need to go later on.
 
-## Installation
+## Installation and migration
 
-1. Click the Home Assistant My button below to open the app on your Home
-   Assistant instance.
+Follow the [fork guide](https://github.com/eahmann/app-tailscale/blob/haos/README.md)
+before starting this app. This is a separate installation with its own private
+state. Stop the community app and turn off its automatic startup first.
+Never run both. Use private Serve for tailnet access.
 
-   [![Open this app in your Home Assistant instance.][app-badge]][app]
-
-1. Click the "Install" button to install the app.
-1. Start the "Tailscale" app.
-1. Check the logs of the "Tailscale" app to see if everything went well.
-1. Open the Web UI of the "Tailscale" app to complete authentication and
-   couple your Home Assistant instance with your Tailscale account.
-   **Note:** Some browsers don't work with this step. It is recommended to
-   complete this step on a desktop or laptop computer using the Chrome browser.
-1. Check the logs of the "Tailscale" app again, to see if everything went
-   well.
-1. Done!
+The following options reference comes from the community app. For an
+existing working Serve deployment, keep your TLS and proxy settings.
 
 ## Configuration
 
@@ -558,33 +550,10 @@ that you always have to use the fully qualified domain name instead of only the
 device name, i.e. `ping some-tailnet-device.tail1234.ts.net` works, but `ping
 some-tailnet-device` does not work.
 
-## Changelog & Releases
-
-This repository keeps a change log using [GitHub's releases][releases]
-functionality.
-
-Releases are based on [Semantic Versioning][semver], and use the format
-of `MAJOR.MINOR.PATCH`. In a nutshell, the version will be incremented
-based on the following:
-
-- `MAJOR`: Incompatible or major changes.
-- `MINOR`: Backwards-compatible new features and enhancements.
-- `PATCH`: Backwards-compatible bugfixes and package updates.
-
 ## Support
 
-Got questions?
-
-You have several options to get them answered:
-
-- The [Home Assistant Community Apps Discord chat server][discord] for app
-  support and feature requests.
-- The [Home Assistant Discord chat server][discord-ha] for general Home
-  Assistant discussions and questions.
-- The Home Assistant [Community Forum][forum].
-- Join the [Reddit subreddit][reddit] in [/r/homeassistant][reddit]
-
-You could also [open an issue here][issue] GitHub.
+Review the [fork changelog](https://github.com/eahmann/app-tailscale/blob/haos/tailscale/CHANGELOG.md).
+Direct fork-specific questions to the fork maintainer.
 
 ## Authors & contributors
 
@@ -617,18 +586,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-[app-badge]: https://my.home-assistant.io/badges/supervisor_addon.svg
-[app]: https://my.home-assistant.io/redirect/supervisor_addon/?addon=a0d7b954_tailscale&repository_url=https%3A%2F%2Fgithub.com%2Fhassio-addons%2Frepository
 [contributors]: https://github.com/hassio-addons/app-tailscale/graphs/contributors
-[discord-ha]: https://www.home-assistant.io/join-chat
-[discord]: https://discord.me/hassioaddons
-[forum]: https://community.home-assistant.io/?u=frenck
 [frenck]: https://github.com/frenck
 [headscale]: https://github.com/juanfont/headscale
-[issue]: https://github.com/hassio-addons/app-tailscale/issues
-[reddit]: https://reddit.com/r/homeassistant
-[releases]: https://github.com/hassio-addons/app-tailscale/releases
-[semver]: https://semver.org/spec/v2.0.0.html
 [tailscale_acls]: https://console.tailscale.com/admin/acls
 [tailscale_dns]: https://console.tailscale.com/admin/dns
 [tailscale_info_app_connectors]: https://tailscale.com/docs/features/app-connectors
