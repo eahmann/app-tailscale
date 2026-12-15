@@ -109,16 +109,19 @@ The app manifest omits `image`. The Dockerfile uses the released amd64 image
 by immutable digest as a base and copies all four changed runtime files over
 it. No dependency downloads happen inside the build. The tag fixes the source.
 For a build with normalized source times use recent Git and Docker Buildx.
+Build from a directory so BuildKit applies the four-file allowlist in
+`tailscale/.dockerignore`. A streamed tar context can skip that filter.
 
 ```bash
 git clone --branch haos-0.32.0-1 https://github.com/eahmann/app-tailscale.git
 cd app-tailscale
 git fetch https://github.com/hassio-addons/app-tailscale.git tag v0.32.0
 epoch=$(git log -1 --format=%ct)
-git archive --format=tar --mtime="@$epoch" HEAD:tailscale |
-  docker buildx build --load --platform linux/amd64 --provenance=false \
+context=$(mktemp -d)
+git archive --format=tar --mtime="@$epoch" HEAD:tailscale | tar -xf - -C "$context"
+docker buildx build --load --platform linux/amd64 --provenance=false \
     --build-arg SOURCE_DATE_EPOCH="$epoch" --build-arg BUILD_VERSION=0.32.0-1 \
-    --tag local/tailscale-serve:0.32.0-1 -
+    --tag local/tailscale-serve:0.32.0-1 "$context"
 tests/check-image.sh local/tailscale-serve:0.32.0-1
 unshare -Ur python3 tests/forwarding.py
 ```
@@ -144,7 +147,7 @@ registers a Tailscale device or contacts a live Home Assistant.
   repository URL and amd64 restriction.
 - Update the Dockerfile base digest from the new published amd64 image and
   revision from the new patch branch. Compare the changed rootfs paths with
-  every COPY. Bump the version in the manifest, Dockerfile and guide, update
+  the .dockerignore allowlist. Bump the version in the manifest, Dockerfile and guide, update
   the changelog and repeat the lint, build, image and HAOS checks. Tag the
   tested commit and fast-forward `haos`. Never reuse an existing version.
   If no upstream image exists, wait for it or use a reviewed full source build.

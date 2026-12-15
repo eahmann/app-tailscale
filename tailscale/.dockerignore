@@ -1,0 +1,5 @@
+**
+!rootfs/usr/bin/setup-forwarding-to-host
+!rootfs/usr/bin/remove-forwarding-to-host
+!rootfs/etc/s6-overlay/scripts/stage2_hook.sh
+!rootfs/etc/s6-overlay/s6-rc.d/forwarding/run
