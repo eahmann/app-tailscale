@@ -79,7 +79,8 @@ before installation. Independent HAOS restart and reboot validation is pending.
    vary with Supervisor labels and build time.
 
    ```sh
-   docker inspect --format '{{index .Config.Labels "io.hass.version"}} {{index .Config.Labels "org.opencontainers.image.revision"}}' addon_06c2f28e_tailscale_serve
+   app=$(docker ps --format '{{.Names}}' | grep -E '^(app|addon)_06c2f28e_tailscale_serve$')
+   docker inspect --format '{{index .Config.Labels "io.hass.version"}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$app"
    ```
 
 7. Verify a fresh, certificate-checked HTTPS request from inside HA Core to the
@@ -147,8 +148,8 @@ registers a Tailscale device or contacts a live Home Assistant.
   repository URL and amd64 restriction.
 - Update the Dockerfile base digest from the new published amd64 image and
   revision from the new patch branch. Compare the changed rootfs paths with
-  the .dockerignore allowlist. Bump the version in the manifest, Dockerfile and guide, update
-  the changelog and repeat the lint, build, image and HAOS checks. Tag the
+  the .dockerignore allowlist. Bump the version in the manifest, Dockerfile
+  and guide, update the changelog and repeat the lint, build, image and HAOS checks. Tag the
   tested commit and fast-forward `haos`. Never reuse an existing version.
   If no upstream image exists, wait for it or use a reviewed full source build.
 - Do not publish a fork GitHub Release with the inherited upstream deployment
