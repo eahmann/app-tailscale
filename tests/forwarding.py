@@ -7,6 +7,7 @@ fresh network namespace. Only Supervisor, bashio and node discovery are faked.
 import http.client
 import os
 from pathlib import Path
+import select
 import socket
 import ssl
 import subprocess
@@ -26,6 +27,7 @@ STUBS = """
 set -euo pipefail
 LOG_FD=2
 bashio::api.supervisor() { true; }
+bashio::var.false() { [[ "$1" == false ]]; }
 bashio::var.has_value() { [[ -n "$1" ]]; }
 bashio::var.is_empty() { [[ -z "$1" ]]; }
 bashio::var.equals() { [[ "$1" == "$2" ]]; }
@@ -81,19 +83,30 @@ class Forwarding(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name)
-        self.config = dict(share_homeassistant="serve", share_on_port="443",
-                           ts4=NODE[0], ts6=NODE[1], lan4=HOST[0], lan6=HOST[1])
+        self.config = dict(
+            share_homeassistant="serve",
+            share_on_port="443",
+            ts4=NODE[0],
+            ts6=NODE[1],
+            lan4=HOST[0],
+            lan6=HOST[1],
+        )
         for action in ("setup", "remove"):
             name = action + "-forwarding-to-host"
             code = (ROOT / "usr/bin" / name).read_text()
             script = self.path / name
-            script.write_text("#!/bin/bash\n" + STUBS + code.replace(
-                "/opt/tailscale ", "tailscale ").replace("/run/", tmp.name + "/"))
+            script.write_text(
+                "#!/bin/bash\n"
+                + STUBS
+                + code.replace("/opt/tailscale ", "tailscale ").replace("/run/", tmp.name + "/")
+            )
             script.chmod(0o700)
 
+    def environment(self):
+        return dict(os.environ, **self.config, PATH=f"{self.path}:{os.environ['PATH']}")
+
     def helper(self, action, *args):
-        env = dict(os.environ, **self.config, PATH=f"{self.path}:{os.environ['PATH']}")
-        return run(action + "-forwarding-to-host", *args, env=env)
+        return run(action + "-forwarding-to-host", *args, env=self.environment())
 
     def rules(self):
         return [run(cmd, "-t", "nat", "-S") for cmd in TABLES]
@@ -113,10 +126,27 @@ class Forwarding(unittest.TestCase):
 
     def test_verified_https(self):
         cert, key = self.path / "cert", self.path / "key"
-        run("openssl", "req", "-x509", "-nodes", "-newkey", "ec",
-            "-pkeyopt", "ec_paramgen_curve:prime256v1", "-days", "1",
-            "-subj", "/CN=node.example", "-addext", "subjectAltName=DNS:node.example",
-            "-keyout", key, "-out", cert, stderr=subprocess.DEVNULL)
+        run(
+            "openssl",
+            "req",
+            "-x509",
+            "-nodes",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:prime256v1",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=node.example",
+            "-addext",
+            "subjectAltName=DNS:node.example",
+            "-keyout",
+            key,
+            "-out",
+            cert,
+            stderr=subprocess.DEVNULL,
+        )
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(cert, key)
         trust = ssl.create_default_context(cafile=cert)
@@ -166,8 +196,23 @@ class Forwarding(unittest.TestCase):
     def test_other_nat_rules(self):
         # An independent redirect at the same address must survive shutdown.
         for cmd, node, other in zip(TABLES, NODE, OTHER):
-            run(cmd, "-t", "nat", "-A", "OUTPUT", "-d", node, "-p", "udp",
-                "--dport", "123", "-j", "DNAT", "--to-destination", other)
+            run(
+                cmd,
+                "-t",
+                "nat",
+                "-A",
+                "OUTPUT",
+                "-d",
+                node,
+                "-p",
+                "udp",
+                "--dport",
+                "123",
+                "-j",
+                "DNAT",
+                "--to-destination",
+                other,
+            )
         before = self.rules()
         self.helper("setup")
         for node, other in zip(NODE, OTHER):
@@ -186,9 +231,15 @@ class Forwarding(unittest.TestCase):
     def test_network_changes(self):
         initial = self.rules()
         self.helper("setup")
-        for change in (dict(lan4="192.0.2.10"), dict(share_on_port="8443"), dict(ts4=OTHER[0], ts6=OTHER[1]),
-                       dict(lan4="", lan6=HOST[1]), dict(lan4=HOST[0], lan6=""),
-                       dict(share_homeassistant="disabled"), dict(lan4="", lan6="")):
+        for change in (
+            dict(lan4="192.0.2.10"),
+            dict(share_on_port="8443"),
+            dict(ts4=OTHER[0], ts6=OTHER[1]),
+            dict(lan4="", lan6=HOST[1]),
+            dict(lan4=HOST[0], lan6=""),
+            dict(share_homeassistant="disabled"),
+            dict(lan4="", lan6=""),
+        ):
             self.config.update(change)
             self.assertNotEqual(self.helper("setup", "test"), self.helper("remove", "test"))
             self.helper("remove")
@@ -206,34 +257,116 @@ class Forwarding(unittest.TestCase):
     def test_incoming(self):
         # Raw peer traffic that reaches the kernel still uses PREROUTING.
         self.helper("setup")
-        with subprocess.Popen(["unshare", "-n", "sh", "-c", "echo ready; exec cat"],
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as peer:
+        with subprocess.Popen(
+            ["unshare", "-n", "sh", "-c", "echo ready; exec cat"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        ) as peer:
             try:
                 self.assertEqual(peer.stdout.readline(), b"ready\n")
                 run("ip", "link", "set", "peer0", "netns", str(peer.pid))
                 enter = ["nsenter", "-n", "-t", str(peer.pid)]
                 run(*enter, "ip", "link", "set", "peer0", "up")
                 for node, host, remote in zip(NODE, HOST, ("100.64.0.3", "fd7a:115c:a1e0::3")):
-                    run(*enter, "ip", "addr", "add", remote, "dev", "peer0", *(["nodad"] if ":" in remote else []))
+                    run(
+                        *enter,
+                        "ip",
+                        "addr",
+                        "add",
+                        remote,
+                        "dev",
+                        "peer0",
+                        *(["nodad"] if ":" in remote else []),
+                    )
                     run(*enter, "ip", "route", "add", node, "dev", "peer0")
                     run("ip", "route", "add", remote, "dev", "tailscale0")
                     with listener(host, 443) as server:
-                        run(*enter, sys.executable, "-c",
-                            "import socket,sys; socket.create_connection((sys.argv[1],443),2).close()", node)
+                        run(
+                            *enter,
+                            sys.executable,
+                            "-c",
+                            "import socket,sys; socket.create_connection((sys.argv[1],443),2).close()",
+                            node,
+                        )
                         server.accept()[0].close()
             finally:
                 peer.terminate()
 
-    def test_userspace_gate(self):
-        # Run the stage 2 service selection against a private bundle directory.
+    def stage2(self, userspace):
+        # Run only the stage 2 forwarding block, with a private bundle directory.
         hook = (ROOT / "etc/s6-overlay/scripts/stage2_hook.sh").read_text()
-        gate = hook.split("# Disable forwarding service", 1)[1].split("\n", 1)[1].split("\nfi", 1)[0]
+        start = hook.index("\nfi", hook.index("# Disable protect-subnets")) + 3
+        gate = hook[start : hook.index("# Disable mss-clamping")]
         service = self.path / "forwarding"
         service.touch()
-        code = STUBS + gate.replace("/etc/s6-overlay/user-bundles.d/user/contents.d", str(self.path)) + "\nfi"
+        code = (
+            STUBS
+            + """
+rm() {
+    [[ "$1" == /etc/s6-overlay/user-bundles.d/user/contents.d/forwarding ]]
+    command rm "$TEST_SERVICE"
+}
+"""
+            + gate
+        )
+        run(
+            "bash",
+            "-c",
+            code,
+            env=dict(self.environment(), userspace_networking=userspace, TEST_SERVICE=str(service)),
+        )
+        self.assertEqual(service.exists(), userspace == "false")
+
+    def test_service_restart(self):
+        initial = self.rules()
+        fifo = self.path / "nm-dispatcher-monitor-fifodir"
+        fifo.mkdir()
+        results = self.path / "s6-linux-init-container-results"
+        results.mkdir()
+        (results / "exitcode").write_text("0")
+
+        def service(script):
+            body = (ROOT / "etc/s6-overlay/s6-rc.d/forwarding" / script).read_text()
+            return STUBS + body.replace("/run/", f"{self.path}/")
+
+        for port in (443, 8443):
+            self.config.update(share_on_port=str(port))
+            self.stage2("false")
+            with subprocess.Popen(
+                ["bash", "-c", "exec 3>&1\n" + service("run")],
+                env=self.environment(),
+                stdout=subprocess.PIPE,
+            ) as process:
+                try:
+                    self.assertTrue(select.select([process.stdout], [], [], 5)[0])
+                    self.assertEqual(process.stdout.readline(), b"\n")
+                    for node in NODE:
+                        self.check_tcp(node, port, node)
+                finally:
+                    process.terminate()
+            run("bash", "-c", service("finish"), "finish", "0", "0", "forwarding", env=self.environment())
+            self.assertEqual(self.rules(), initial)
+            self.assertFalse((fifo / "forwarding").exists())
+
+    def test_missing_node_family(self):
+        initial = self.rules()
+        for idx, key in enumerate(("ts4", "ts6")):
+            self.config[key] = ""
+            self.helper("setup")
+            self.assertEqual(self.rules()[idx], initial[idx])
+            self.check_tcp(NODE[1 - idx], 443, NODE[1 - idx])
+            self.helper("remove")
+            self.assertEqual(self.rules(), initial)
+            self.config[key] = NODE[idx]
+
+    def test_userspace_gate(self):
+        initial = self.rules()
         for mode in ("false", "true"):
-            run("bash", "-c", code, env=dict(os.environ, userspace_networking=mode))
-            self.assertEqual(service.exists(), mode == "false")
+            # Simulate an unclean stop, with no finish or cached addresses.
+            self.helper("setup")
+            self.assertNotEqual(self.rules(), initial)
+            self.stage2(mode)
+            self.assertEqual(self.rules(), initial)
 
 
 if __name__ == "__main__":
